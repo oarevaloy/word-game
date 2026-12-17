@@ -1,0 +1,190 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Sala de Letra a Letra",
+      "description": "Sala multijugador en tiempo real con estado de la partida, tarjeta circular actual y ganador de cada ronda.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Código único de 6 caracteres en mayúsculas para unirse a la sala",
+          "maxLength": 6,
+          "pattern": "^[A-Z0-9]{6}$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Nombre de la sala",
+          "maxLength": 60
+        },
+        "hostId": {
+          "type": "string",
+          "description": "UID de Firebase Auth del anfitrión de la sala",
+          "maxLength": 128
+        },
+        "hostName": {
+          "type": "string",
+          "description": "Nombre visible del anfitrión",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "description": "Estado general de la sala: waiting, playing o finished",
+          "pattern": "^(waiting|playing|finished)$"
+        },
+        "roundStatus": {
+          "type": "string",
+          "description": "Estado de la ronda actual: active, won o skipped",
+          "pattern": "^(active|won|skipped)$"
+        },
+        "roundIndex": {
+          "type": "integer",
+          "description": "Índice actual de ronda (1..totalRounds, 0 en espera)"
+        },
+        "totalRounds": {
+          "type": "integer",
+          "description": "Número total de rondas configuradas (3..30)"
+        },
+        "difficulty": {
+          "type": "string",
+          "description": "Modo de dificultad: mixto, facil, medio o dificil",
+          "pattern": "^(mixto|facil|medio|dificil)$"
+        },
+        "currentCard": {
+          "type": "object",
+          "description": "Tarjeta circular actual con las 3 palabras concéntricas, desplazamientos y anillo activo"
+        },
+        "hintRevealed": {
+          "type": "boolean",
+          "description": "Indica si la pista de letra inicial está visible en la ronda actual"
+        },
+        "roundStartedAt": {
+          "type": "integer",
+          "description": "Marca de tiempo en milisegundos del inicio de la ronda actual"
+        },
+        "roundWinnerId": {
+          "type": "string",
+          "description": "UID del primer jugador que acertó la ronda actual, o cadena vacía"
+        },
+        "roundWinnerName": {
+          "type": "string",
+          "description": "Nombre visible del ganador de la ronda actual",
+          "maxLength": 40
+        },
+        "roundWinPoints": {
+          "type": "integer",
+          "description": "Puntos otorgados en la ronda actual"
+        },
+        "roundWinWord": {
+          "type": "string",
+          "description": "Palabra acertada o revelada al final de la ronda",
+          "maxLength": 30
+        },
+        "memberIds": {
+          "type": "array",
+          "description": "Lista de UIDs de los jugadores conectados a la sala (máximo 12)"
+        },
+        "usedWords": {
+          "type": "array",
+          "description": "Palabras ya usadas en la partida actual para evitar repeticiones"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp de creación en servidor"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp de última actualización en servidor"
+        }
+      },
+      "required": [
+        "code",
+        "name",
+        "hostId",
+        "hostName",
+        "status",
+        "roundStatus",
+        "roundIndex",
+        "totalRounds",
+        "difficulty",
+        "hintRevealed",
+        "roundStartedAt",
+        "roundWinnerId",
+        "roundWinnerName",
+        "roundWinPoints",
+        "roundWinWord",
+        "memberIds",
+        "usedWords",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Player": {
+      "title": "Jugador en Sala",
+      "description": "Estado y puntuación de un jugador dentro de una sala multijugador.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "UID de Firebase Auth del jugador",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Apodo visible del jugador en la sala",
+          "maxLength": 40
+        },
+        "avatarColor": {
+          "type": "string",
+          "description": "Color hexadecimal asignado al avatar del jugador",
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "score": {
+          "type": "integer",
+          "description": "Puntuación acumulada en la partida"
+        },
+        "cardsWon": {
+          "type": "integer",
+          "description": "Número de tarjetas ganadas en la partida"
+        },
+        "streak": {
+          "type": "integer",
+          "description": "Racha actual de aciertos consecutivos"
+        },
+        "isMicOn": {
+          "type": "boolean",
+          "description": "Indica si el micrófono del jugador está activo"
+        },
+        "joinedAt": {
+          "type": "string",
+          "description": "Timestamp de ingreso a la sala"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp de última actividad"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "avatarColor",
+        "score",
+        "cardsWon",
+        "streak",
+        "isMicOn",
+        "joinedAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomCode}": {
+      "schema": "Room",
+      "description": "Salas multijugador indexadas por su código de 6 caracteres"
+    },
+    "/rooms/{roomCode}/players/{playerId}": {
+      "schema": "Player",
+      "description": "Jugadores y puntuaciones dentro de cada sala"
+    }
+  }
+}

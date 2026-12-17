@@ -1,0 +1,60 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// Collection rooms (ID: 6-char uppercase alphanumeric roomCode ^[A-Z0-9]{6}$) ->
+//   Server-managed authoritative game state written exclusively by server.js via
+//   Firebase Admin SDK after verifyIdToken() + server-clock adjudication.
+//   Fields: code, name, hostId, hostName, status ('waiting'|'playing'|'finished'),
+//   roundStatus ('active'|'won'|'skipped'), roundIndex, totalRounds, difficulty,
+//   currentCard, hintRevealed, roundStartedAt, roundWinnerId, roundWinnerName,
+//   roundWinPoints, roundWinWord, memberIds (list<string>, max 12), usedWords,
+//   createdAt (timestamp), updatedAt (timestamp). No PII is stored in rooms.
+//
+// Subcollection rooms/{roomCode}/players (ID: Firebase Auth uid) ->
+//   Server-managed authoritative player records written exclusively by server.js
+//   via Firebase Admin SDK. Fields: uid, displayName, avatarColor, score, cardsWon,
+//   streak, isMicOn, joinedAt, updatedAt. No PII is stored in players.
+//
+// Access Matrix:
+// Collection rooms ->
+//   get, list: authenticated room members only (request.auth.uid in resource.data.memberIds);
+//   create, update, delete: server-only (Admin SDK in server.js) -> denied on client.
+//
+// Subcollection rooms/{roomCode}/players ->
+//   get, list: authenticated room members only (parent room exists and caller uid in memberIds);
+//   create, update, delete: server-only (Admin SDK in server.js) -> denied on client.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    match /rooms/{roomCode} {
+      allow get: if isAuthenticated()
+        && roomCode.matches('^[A-Z0-9]{6}$')
+        && request.auth.uid in resource.data.memberIds;
+
+      allow list: if isAuthenticated()
+        && request.auth.uid in resource.data.memberIds;
+
+      allow create, update, delete: if false;
+
+      match /players/{playerId} {
+        function isRoomMember() {
+          return isAuthenticated()
+            && roomCode.matches('^[A-Z0-9]{6}$')
+            && exists(/databases/$(database)/documents/rooms/$(roomCode))
+            && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomCode)).data.memberIds;
+        }
+
+        allow get, list: if isRoomMember();
+        allow create, update, delete: if false;
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
