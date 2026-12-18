@@ -2,27 +2,64 @@ rules_version = '2';
 
 // Assumed Data Model:
 // Collection rooms (ID: 6-char uppercase alphanumeric roomCode ^[A-Z0-9]{6}$) ->
-//   Server-managed authoritative game state written exclusively by server.js via
-//   Firebase Admin SDK after verifyIdToken() + server-clock adjudication.
-//   Fields: code, name, hostId, hostName, status ('waiting'|'playing'|'finished'),
-//   roundStatus ('active'|'won'|'skipped'), roundIndex, totalRounds, difficulty,
-//   currentCard, hintRevealed, roundStartedAt, roundWinnerId, roundWinnerName,
-//   roundWinPoints, roundWinWord, memberIds (list<string>, max 12), usedWords,
-//   createdAt (timestamp), updatedAt (timestamp). No PII is stored in rooms.
+//   code: string (required, immutable, == roomCode, 6 chars),
+//   name: string (required, 1..60 chars),
+//   hostId: string (required, immutable, == creator uid, 1..128 chars),
+//   hostName: string (required, 1..40 chars),
+//   status: string (required, 'waiting' | 'playing' | 'finished'),
+//   roundStatus: string (required, 'active' | 'won' | 'skipped'),
+//   roundIndex: int (required, 0..totalRounds),
+//   totalRounds: int (required, 3..30),
+//   difficulty: string (required, 'mixto' | 'facil' | 'medio' | 'dificil'),
+//   currentCard: map (required, exact keys outerWord, middleWord, innerWord, outerOffset, middleOffset, innerOffset, activeRing; offsets < word.size()),
+//   hintRevealed: bool (required; false on create/start/advance),
+//   roundStartedAt: timestamp (required, == request.time on create/start/advance, immutable during active round),
+//   roundWinnerId: string (required, 0..128 chars),
+//   roundWinnerName: string (required, 0..40 chars),
+//   roundWinPoints: int (required, 0..150),
+//   roundWinWord: string (required, 0..30 chars),
+//   memberIds: list<string> (required, unique UIDs, size <= 12),
+//   usedWords: list<string> (required, size <= 90, inductively appended only with validated card words),
+//   createdAt: timestamp (required, immutable, == request.time on create),
+//   updatedAt: timestamp (required, == request.time on create and every update).
+//   No PII (email, phone, address) is stored in rooms.
 //
 // Subcollection rooms/{roomCode}/players (ID: Firebase Auth uid) ->
-//   Server-managed authoritative player records written exclusively by server.js
-//   via Firebase Admin SDK. Fields: uid, displayName, avatarColor, score, cardsWon,
-//   streak, isMicOn, joinedAt, updatedAt. No PII is stored in players.
+//   uid: string (required, immutable, == playerId, 1..128 chars),
+//   displayName: string (required, 1..40 chars),
+//   avatarColor: string (required, immutable, hex #RRGGBB),
+//   score: int (required, 0..100000; 0 on create; increments only coupled atomically to winning a round),
+//   cardsWon: int (required, 0..1000; 0 on create),
+//   streak: int (required, 0..1000; 0 on create),
+//   isMicOn: bool (required),
+//   joinedAt: timestamp (required, immutable, == request.time on create),
+//   updatedAt: timestamp (required, == request.time on create and every update).
+//   No PII is stored in player docs.
 //
 // Access Matrix:
 // Collection rooms ->
-//   get, list: authenticated room members only (request.auth.uid in resource.data.memberIds);
-//   create, update, delete: server-only (Admin SDK in server.js) -> denied on client.
+//   get: any authenticated user who knows the 6-char roomCode (join-by-code);
+//   list: authenticated room members only (request.auth.uid in resource.data.memberIds);
+//   create: strictly verified authorized host email (osarlo22@gmail.com) with initial waiting state;
+//   update (split state-machine branches):
+//     - host start/restart game (waiting|finished -> playing, roundIndex=1, roundStartedAt=request.time);
+//     - host revealHint (playing & active -> hintRevealed=true);
+//     - host skipRound (playing & active -> roundStatus='skipped', roundWinWord==activeCardWord);
+//     - host advanceRound next (playing & won|skipped & roundIndex<totalRounds -> roundIndex+1, roundStartedAt=request.time);
+//     - host advanceRound finish (playing & won|skipped & roundIndex==totalRounds -> status='finished');
+//     - non-member join (append own uid via .toSet().union +1 delta, updatedAt=request.time);
+//     - member leave (remove own uid via .toSet().difference -1 delta, updatedAt=request.time);
+//     - member claim active round win (active->won, roundWinnerId==auth.uid, roundWinnerName==player.displayName, roundWinWord==activeCardWord, points bounded by activeRing + request.time speed bonus);
+//   delete: host only (resource.data.hostId == request.auth.uid).
 //
 // Subcollection rooms/{roomCode}/players ->
-//   get, list: authenticated room members only (parent room exists and caller uid in memberIds);
-//   create, update, delete: server-only (Admin SDK in server.js) -> denied on client.
+//   get, list: authenticated room members only;
+//   create: authenticated owner (playerId == auth.uid) already in parent room memberIds, zero initial scores;
+//   update (split branches):
+//     - owner profile/mic update (displayName, isMicOn, updatedAt=request.time);
+//     - owner round-win score increment coupled atomically via existsAfter+get+getAfter on parent room active->won;
+//     - host game-start reset to 0 coupled atomically via existsAfter+getAfter on parent room starting round 1;
+//   delete: authenticated owner or room host.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -30,26 +67,346 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    match /rooms/{roomCode} {
-      allow get: if isAuthenticated()
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isRoomCreator() {
+      return isAuthenticated()
+        && ('email_verified' in request.auth.token)
+        && request.auth.token.email_verified == true
+        && ('email' in request.auth.token)
+        && request.auth.token.email == 'osarlo22@gmail.com';
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidCard(card) {
+      return card is map
+        && card.keys().hasAll([
+          'outerWord', 'middleWord', 'innerWord',
+          'outerOffset', 'middleOffset', 'innerOffset',
+          'activeRing'
+        ])
+        && card.keys().hasOnly([
+          'outerWord', 'middleWord', 'innerWord',
+          'outerOffset', 'middleOffset', 'innerOffset',
+          'activeRing'
+        ])
+        && card.outerWord is string && card.outerWord.size() >= 1 && card.outerWord.size() <= 30
+        && card.middleWord is string && card.middleWord.size() >= 1 && card.middleWord.size() <= 30
+        && card.innerWord is string && card.innerWord.size() >= 1 && card.innerWord.size() <= 30
+        && card.outerOffset is int && card.outerOffset >= 0 && card.outerOffset < card.outerWord.size()
+        && card.middleOffset is int && card.middleOffset >= 0 && card.middleOffset < card.middleWord.size()
+        && card.innerOffset is int && card.innerOffset >= 0 && card.innerOffset < card.innerWord.size()
+        && card.activeRing in ['outer', 'middle', 'inner'];
+    }
+
+    function matchesActiveCardWord(card, word) {
+      return (card.activeRing == 'outer' && word == card.outerWord)
+        || (card.activeRing == 'middle' && word == card.middleWord)
+        || (card.activeRing == 'inner' && word == card.innerWord);
+    }
+
+    function isValidBonusForElapsed(bonus, elapsedMs) {
+      return bonus >= 0
+        && bonus <= 50
+        && (
+          bonus == 0
+          || (elapsedMs < 20000 && bonus * 20000 <= (20000 - elapsedMs) * 50 + 10000)
+        );
+    }
+
+    function isValidWinPoints(card, startedAt, pts) {
+      let elapsedMs = request.time.toMillis() - startedAt.toMillis();
+      let isOuter = card.activeRing == 'outer';
+      let isMiddle = card.activeRing == 'middle';
+      let isInner = card.activeRing == 'inner';
+      return pts is int
+        && elapsedMs >= 0
+        && (
+          (isOuter && isValidBonusForElapsed(pts - 100, elapsedMs))
+          || (isMiddle && isValidBonusForElapsed(pts - 80, elapsedMs))
+          || (isInner && isValidBonusForElapsed(pts - 60, elapsedMs))
+        );
+    }
+
+    function isValidRoom(data, roomCode) {
+      return data.keys().hasAll([
+          'code', 'name', 'hostId', 'hostName', 'status', 'roundStatus',
+          'roundIndex', 'totalRounds', 'difficulty', 'currentCard',
+          'hintRevealed', 'roundStartedAt', 'roundWinnerId', 'roundWinnerName',
+          'roundWinPoints', 'roundWinWord', 'memberIds', 'usedWords',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'name', 'hostId', 'hostName', 'status', 'roundStatus',
+          'roundIndex', 'totalRounds', 'difficulty', 'currentCard',
+          'hintRevealed', 'roundStartedAt', 'roundWinnerId', 'roundWinnerName',
+          'roundWinPoints', 'roundWinWord', 'memberIds', 'usedWords',
+          'createdAt', 'updatedAt'
+        ])
         && roomCode.matches('^[A-Z0-9]{6}$')
-        && request.auth.uid in resource.data.memberIds;
+        && data.code is string && data.code == roomCode
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.hostId is string && data.hostId.size() >= 1 && data.hostId.size() <= 128
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 40
+        && data.status in ['waiting', 'playing', 'finished']
+        && data.roundStatus in ['active', 'won', 'skipped']
+        && data.totalRounds is int && data.totalRounds >= 3 && data.totalRounds <= 30
+        && data.roundIndex is int && data.roundIndex >= 0 && data.roundIndex <= data.totalRounds
+        && data.difficulty in ['mixto', 'facil', 'medio', 'dificil']
+        && isValidCard(data.currentCard)
+        && data.hintRevealed is bool
+        && data.roundStartedAt is timestamp
+        && data.roundWinnerId is string && data.roundWinnerId.size() <= 128
+        && data.roundWinnerName is string && data.roundWinnerName.size() <= 40
+        && data.roundWinPoints is int && data.roundWinPoints >= 0 && data.roundWinPoints <= 150
+        && data.roundWinWord is string && data.roundWinWord.size() <= 30
+        && data.memberIds is list && data.memberIds.size() <= 12
+        && data.memberIds.size() == data.memberIds.toSet().size()
+        && data.usedWords is list && data.usedWords.size() <= 90
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
 
-      allow list: if isAuthenticated()
-        && request.auth.uid in resource.data.memberIds;
+    function isValidPlayer(data, playerId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'avatarColor', 'score', 'cardsWon',
+          'streak', 'isMicOn', 'joinedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'avatarColor', 'score', 'cardsWon',
+          'streak', 'isMicOn', 'joinedAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == playerId && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && data.avatarColor is string && data.avatarColor.matches('^#[0-9a-fA-F]{6}$')
+        && data.score is int && data.score >= 0 && data.score <= 100000
+        && data.cardsWon is int && data.cardsWon >= 0 && data.cardsWon <= 1000
+        && data.streak is int && data.streak >= 0 && data.streak <= 1000
+        && data.isMicOn is bool
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
 
-      allow create, update, delete: if false;
+    match /rooms/{roomCode} {
+      allow get: if isAuthenticated() && roomCode.matches('^[A-Z0-9]{6}$');
+
+      allow list: if isAuthenticated() && request.auth.uid in resource.data.memberIds;
+
+      allow create: if isRoomCreator()
+        && isValidRoom(request.resource.data, roomCode)
+        && request.resource.data.hostId == request.auth.uid
+        && request.resource.data.memberIds == [request.auth.uid]
+        && request.resource.data.status == 'waiting'
+        && request.resource.data.roundStatus == 'active'
+        && request.resource.data.roundIndex == 0
+        && request.resource.data.hintRevealed == false
+        && request.resource.data.roundStartedAt == request.time
+        && request.resource.data.roundWinnerId == ''
+        && request.resource.data.roundWinnerName == ''
+        && request.resource.data.roundWinPoints == 0
+        && request.resource.data.roundWinWord == ''
+        && request.resource.data.usedWords.size() == 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      // 1. Anfitrión inicia o reinicia partida
+      allow update: if isAuthenticated()
+        && resource.data.hostId == request.auth.uid
+        && resource.data.status in ['waiting', 'finished']
+        && request.resource.data.status == 'playing'
+        && isValidRoom(request.resource.data, roomCode)
+        && areImmutableFieldsUnchanged(['code', 'hostId', 'hostName', 'name', 'totalRounds', 'difficulty', 'memberIds', 'createdAt'])
+        && request.resource.data.roundStatus == 'active'
+        && request.resource.data.roundIndex == 1
+        && request.resource.data.hintRevealed == false
+        && request.resource.data.roundStartedAt == request.time
+        && request.resource.data.roundWinnerId == ''
+        && request.resource.data.roundWinnerName == ''
+        && request.resource.data.roundWinPoints == 0
+        && request.resource.data.roundWinWord == ''
+        && request.resource.data.usedWords == [
+          request.resource.data.currentCard.outerWord,
+          request.resource.data.currentCard.middleWord,
+          request.resource.data.currentCard.innerWord
+        ]
+        && request.resource.data.updatedAt == request.time;
+
+      // 2. Anfitrión revela pista de primera letra
+      allow update: if isAuthenticated()
+        && resource.data.hostId == request.auth.uid
+        && resource.data.status == 'playing'
+        && resource.data.roundStatus == 'active'
+        && request.resource.data.hintRevealed == true
+        && isValidRoom(request.resource.data, roomCode)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hintRevealed', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time;
+
+      // 3. Anfitrión salta tarjeta actual
+      allow update: if isAuthenticated()
+        && resource.data.hostId == request.auth.uid
+        && resource.data.status == 'playing'
+        && resource.data.roundStatus == 'active'
+        && request.resource.data.roundStatus == 'skipped'
+        && isValidRoom(request.resource.data, roomCode)
+        && matchesActiveCardWord(resource.data.currentCard, request.resource.data.roundWinWord)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['roundStatus', 'roundWinWord', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time;
+
+      // 4. Anfitrión avanza a la siguiente ronda
+      allow update: if isAuthenticated()
+        && resource.data.hostId == request.auth.uid
+        && resource.data.status == 'playing'
+        && resource.data.roundStatus in ['won', 'skipped']
+        && resource.data.roundIndex < resource.data.totalRounds
+        && request.resource.data.status == 'playing'
+        && request.resource.data.roundIndex == resource.data.roundIndex + 1
+        && isValidRoom(request.resource.data, roomCode)
+        && areImmutableFieldsUnchanged(['code', 'hostId', 'hostName', 'name', 'totalRounds', 'difficulty', 'memberIds', 'createdAt'])
+        && request.resource.data.roundStatus == 'active'
+        && request.resource.data.hintRevealed == false
+        && request.resource.data.roundStartedAt == request.time
+        && request.resource.data.roundWinnerId == ''
+        && request.resource.data.roundWinnerName == ''
+        && request.resource.data.roundWinPoints == 0
+        && request.resource.data.roundWinWord == ''
+        && request.resource.data.usedWords == resource.data.usedWords.concat([
+          request.resource.data.currentCard.outerWord,
+          request.resource.data.currentCard.middleWord,
+          request.resource.data.currentCard.innerWord
+        ])
+        && request.resource.data.updatedAt == request.time;
+
+      // 5. Anfitrión finaliza la partida al completar la última ronda
+      allow update: if isAuthenticated()
+        && resource.data.hostId == request.auth.uid
+        && resource.data.status == 'playing'
+        && resource.data.roundStatus in ['won', 'skipped']
+        && resource.data.roundIndex == resource.data.totalRounds
+        && request.resource.data.status == 'finished'
+        && isValidRoom(request.resource.data, roomCode)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time;
+
+      // 6. Jugador se une a la sala (solo añade su propio UID)
+      allow update: if isAuthenticated()
+        && !(request.auth.uid in resource.data.memberIds)
+        && resource.data.memberIds.size() < 12
+        && isValidRoom(request.resource.data, roomCode)
+        && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
+        && request.resource.data.memberIds.toSet() == resource.data.memberIds.toSet().union([request.auth.uid].toSet())
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time;
+
+      // 7. Miembro sale de la sala (solo elimina su propio UID)
+      allow update: if isAuthenticated()
+        && (request.auth.uid in resource.data.memberIds)
+        && !(request.auth.uid in request.resource.data.memberIds)
+        && isValidRoom(request.resource.data, roomCode)
+        && request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1
+        && request.resource.data.memberIds.toSet() == resource.data.memberIds.toSet().difference([request.auth.uid].toSet())
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time;
+
+      // 8. Miembro acierta primero la ronda (transición atómica active -> won)
+      allow update: if isAuthenticated()
+        && (request.auth.uid in resource.data.memberIds)
+        && resource.data.status == 'playing'
+        && resource.data.roundStatus == 'active'
+        && resource.data.roundWinnerId == ''
+        && request.resource.data.roundStatus == 'won'
+        && request.resource.data.roundWinnerId == request.auth.uid
+        && isValidRoom(request.resource.data, roomCode)
+        && matchesActiveCardWord(resource.data.currentCard, request.resource.data.roundWinWord)
+        && exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid))
+        && request.resource.data.roundWinnerName == get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid)).data.displayName
+        && isValidWinPoints(resource.data.currentCard, resource.data.roundStartedAt, request.resource.data.roundWinPoints)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'roundStatus', 'roundWinnerId', 'roundWinnerName',
+          'roundWinPoints', 'roundWinWord', 'updatedAt'
+        ])
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if isAuthenticated() && resource.data.hostId == request.auth.uid;
 
       match /players/{playerId} {
+        function parentRoomPath() {
+          return /databases/$(database)/documents/rooms/$(roomCode);
+        }
+
         function isRoomMember() {
           return isAuthenticated()
-            && roomCode.matches('^[A-Z0-9]{6}$')
-            && exists(/databases/$(database)/documents/rooms/$(roomCode))
-            && request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomCode)).data.memberIds;
+            && exists(parentRoomPath())
+            && request.auth.uid in get(parentRoomPath()).data.get('memberIds', []);
+        }
+
+        function isRoomHost() {
+          return isAuthenticated()
+            && exists(parentRoomPath())
+            && get(parentRoomPath()).data.get('hostId', '') == request.auth.uid;
         }
 
         allow get, list: if isRoomMember();
-        allow create, update, delete: if false;
+
+        allow create: if isOwner(playerId)
+          && isRoomMember()
+          && isValidPlayer(request.resource.data, playerId)
+          && request.resource.data.score == 0
+          && request.resource.data.cardsWon == 0
+          && request.resource.data.streak == 0
+          && request.resource.data.joinedAt == request.time
+          && request.resource.data.updatedAt == request.time;
+
+        // 1. El jugador actualiza solo su apodo o estado de micrófono
+        allow update: if isOwner(playerId)
+          && isRoomMember()
+          && isValidPlayer(request.resource.data, playerId)
+          && areImmutableFieldsUnchanged(['uid', 'avatarColor', 'joinedAt'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'displayName', 'isMicOn', 'updatedAt'
+          ])
+          && request.resource.data.updatedAt == request.time;
+
+        // 2. El jugador suma puntos acoplado atómicamente a ganar la ronda actual
+        allow update: if isOwner(playerId)
+          && isRoomMember()
+          && isValidPlayer(request.resource.data, playerId)
+          && areImmutableFieldsUnchanged(['uid', 'avatarColor', 'joinedAt'])
+          && existsAfter(parentRoomPath())
+          && get(parentRoomPath()).data.status == 'playing'
+          && get(parentRoomPath()).data.roundStatus == 'active'
+          && get(parentRoomPath()).data.roundWinnerId == ''
+          && getAfter(parentRoomPath()).data.roundStatus == 'won'
+          && getAfter(parentRoomPath()).data.roundWinnerId == request.auth.uid
+          && request.resource.data.score == resource.data.score + getAfter(parentRoomPath()).data.roundWinPoints
+          && request.resource.data.cardsWon == resource.data.cardsWon + 1
+          && request.resource.data.streak == resource.data.streak + 1
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'score', 'cardsWon', 'streak', 'updatedAt'
+          ])
+          && request.resource.data.updatedAt == request.time;
+
+        // 3. El anfitrión reinicia marcadores al iniciar nueva partida (ronda 1)
+        allow update: if isRoomHost()
+          && isValidPlayer(request.resource.data, playerId)
+          && areImmutableFieldsUnchanged(['uid', 'avatarColor', 'joinedAt'])
+          && existsAfter(parentRoomPath())
+          && get(parentRoomPath()).data.status in ['waiting', 'finished']
+          && getAfter(parentRoomPath()).data.status == 'playing'
+          && getAfter(parentRoomPath()).data.roundIndex == 1
+          && request.resource.data.score == 0
+          && request.resource.data.cardsWon == 0
+          && request.resource.data.streak == 0
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'score', 'cardsWon', 'streak', 'updatedAt'
+          ])
+          && request.resource.data.updatedAt == request.time;
+
+        allow delete: if isOwner(playerId) || isRoomHost();
       }
     }
 

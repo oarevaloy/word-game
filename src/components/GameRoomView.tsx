@@ -139,8 +139,9 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
     if (!room || room.status !== 'playing' || room.roundStatus !== 'active') {
       return;
     }
+    const startedMs = room.roundStartedAt?.toMillis?.() ?? Date.now();
     const updateElapsed = () => {
-      setElapsedSec(Math.max(0, Math.floor((Date.now() - room.roundStartedAt) / 1000)));
+      setElapsedSec(Math.max(0, Math.floor((Date.now() - startedMs) / 1000)));
     };
     updateElapsed();
     const id = window.setInterval(updateElapsed, 500);

@@ -58,8 +58,8 @@
           "description": "Indica si la pista de letra inicial está visible en la ronda actual"
         },
         "roundStartedAt": {
-          "type": "integer",
-          "description": "Marca de tiempo en milisegundos del inicio de la ronda actual"
+          "type": "string",
+          "description": "Timestamp de servidor del inicio de la ronda actual"
         },
         "roundWinnerId": {
           "type": "string",
@@ -72,7 +72,7 @@
         },
         "roundWinPoints": {
           "type": "integer",
-          "description": "Puntos otorgados en la ronda actual"
+          "description": "Puntos otorgados en la ronda actual (0..150)"
         },
         "roundWinWord": {
           "type": "string",
@@ -85,7 +85,7 @@
         },
         "usedWords": {
           "type": "array",
-          "description": "Palabras ya usadas en la partida actual para evitar repeticiones"
+          "description": "Palabras ya usadas en la partida actual (máximo 90)"
         },
         "createdAt": {
           "type": "string",

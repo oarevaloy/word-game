@@ -1,17 +1,46 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
   signOut,
+  type Auth,
   type User,
 } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import { getFirestore, type Firestore } from 'firebase/firestore';
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY?.trim() || '',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim() || '',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim() || '',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET?.trim() || '',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() || '',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID?.trim() || '',
+};
+
+const databaseId = import.meta.env.VITE_FIREBASE_DATABASE_ID?.trim() || '';
+
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey &&
+    firebaseConfig.authDomain &&
+    firebaseConfig.projectId &&
+    firebaseConfig.appId
+);
+
+let app: FirebaseApp | null = null;
+let firestoreInstance: Firestore | null = null;
+let authInstance: Auth | null = null;
+
+if (isFirebaseConfigured) {
+  app = initializeApp(firebaseConfig);
+  firestoreInstance = databaseId
+    ? getFirestore(app, databaseId)
+    : getFirestore(app);
+  authInstance = getAuth(app);
+}
+
+export const db = firestoreInstance as Firestore;
+export const auth = authInstance as Auth;
 
 export enum OperationType {
   CREATE = 'create',
@@ -41,7 +70,7 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
-  const u = auth.currentUser;
+  const u = auth?.currentUser;
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     operationType,
@@ -86,6 +115,14 @@ export interface SignInResult {
 }
 
 export async function signInWithGoogle(): Promise<SignInResult> {
+  if (!isFirebaseConfigured || !auth) {
+    return {
+      user: null,
+      needsExternalBrowser: false,
+      errorMessage: 'Falta configurar las variables VITE_FIREBASE_* en .env.',
+    };
+  }
+
   const standaloneUrl = new URL(window.location.href);
   if (standaloneUrl.hostname === '127.0.0.1') {
     standaloneUrl.hostname = 'localhost';
@@ -116,7 +153,7 @@ export async function signInWithGoogle(): Promise<SignInResult> {
     } else if (code === 'auth/popup-closed-by-user') {
       message = 'Cerraste la ventana de inicio de sesión antes de terminar.';
     } else if (code === 'auth/unauthorized-domain') {
-      message = 'Este dominio aún se está activando para el acceso. Espera unos segundos y recarga.';
+      message = 'Este dominio aún no está autorizado en Firebase Auth (Authentication -> Settings -> Authorized domains).';
     }
 
     return {
@@ -128,5 +165,6 @@ export async function signInWithGoogle(): Promise<SignInResult> {
 }
 
 export async function signOutUser(): Promise<void> {
+  if (!auth) return;
   await signOut(auth);
 }

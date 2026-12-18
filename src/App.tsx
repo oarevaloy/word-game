@@ -12,6 +12,7 @@ import {
   auth,
   getStandaloneUrl,
   isEmbeddedIframe,
+  isFirebaseConfigured,
   signInWithGoogle,
   signOutUser,
 } from './firebase';
@@ -26,11 +27,15 @@ function getRoomCodeFromUrl(): string {
 
 export const App: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
+  const [authReady, setAuthReady] = useState(!isFirebaseConfigured);
   const [activeRoomCode, setActiveRoomCode] = useState<string | null>(null);
   const [initialInviteCode] = useState<string>(() => getRoomCodeFromUrl());
   const [muted, setMuted] = useState(false);
-  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [bannerError, setBannerError] = useState<string | null>(
+    isFirebaseConfigured
+      ? null
+      : 'Configura tus variables VITE_FIREBASE_* en el archivo .env para conectar tu proyecto de Firebase.'
+  );
   const [showExternalAuthLink, setShowExternalAuthLink] = useState(false);
 
   // Normalizar 127.0.0.1 a localhost para que Firebase Auth funcione correctamente
@@ -47,6 +52,7 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (!isFirebaseConfigured || !auth) return;
     const unsub = onAuthStateChanged(auth, (u) => {
       setUser(u);
       setAuthReady(true);
@@ -58,6 +64,12 @@ export const App: React.FC = () => {
   }, []);
 
   const handleSignIn = useCallback(async (): Promise<User | null> => {
+    if (!isFirebaseConfigured || !auth) {
+      setBannerError(
+        'Configura tus variables VITE_FIREBASE_* en .env antes de iniciar sesión.'
+      );
+      return null;
+    }
     if (auth.currentUser) return auth.currentUser;
     const res = await signInWithGoogle();
     if (res.needsExternalBrowser) {

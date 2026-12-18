@@ -7,6 +7,7 @@ export {
   normalizeSpanish,
   doesTranscriptMatchWord,
   getActiveWord,
+  getCardWords,
   generateCard,
   calculateRoundPoints,
   type RingId,
