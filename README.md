@@ -14,7 +14,7 @@ Juego multijugador en español inspirado en **Word-A-Round**, diseñado para ord
 El proyecto de Firebase **`words-game-4821`** ya tiene configurados:
 - Firestore `(default)` en `us-east1` (gratuito / Spark)
 - Reglas de seguridad `firestore.rules` desplegadas
-- Inicio de sesión con Google activado (`words-game-4821.web.app`, `words-game-4821.firebaseapp.com`, `localhost`)
+- Inicio de sesión con Google activado para crear salas (`osarlo22@gmail.com`) y acceso anónimo sin cuenta para unirse a salas existentes (activa **Anónimo** en *Firebase Console → Authentication → Sign-in method*).
 - Workflows de GitHub Actions en `.github/workflows/firebase-hosting-deploy.yml` (producción en `main`) y `.github/workflows/firebase-hosting-pull-request.yml` (vistas previas en PRs)
 
 ### Secretos configurados en GitHub Actions

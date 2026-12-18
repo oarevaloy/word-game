@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import {
   auth,
+  ensureAnonymousSignIn,
   getStandaloneUrl,
   isEmbeddedIframe,
   isFirebaseConfigured,
@@ -70,11 +71,21 @@ export const App: React.FC = () => {
       );
       return null;
     }
-    if (auth.currentUser) return auth.currentUser;
+    if (auth.currentUser && !auth.currentUser.isAnonymous) {
+      return auth.currentUser;
+    }
     const res = await signInWithGoogle();
     if (res.needsExternalBrowser) {
       setShowExternalAuthLink(true);
     }
+    if (res.errorMessage) {
+      setBannerError(res.errorMessage);
+    }
+    return res.user;
+  }, []);
+
+  const handleAnonymousSignIn = useCallback(async (): Promise<User | null> => {
+    const res = await ensureAnonymousSignIn();
     if (res.errorMessage) {
       setBannerError(res.errorMessage);
     }
@@ -95,6 +106,8 @@ export const App: React.FC = () => {
     url.searchParams.delete('sala');
     window.history.replaceState({}, '', url.toString());
   }, []);
+
+  const isGoogleUser = Boolean(user && !user.isAnonymous);
 
   return (
     <div className="app-shell">
@@ -126,10 +139,10 @@ export const App: React.FC = () => {
           </button>
 
           {authReady &&
-            (user ? (
+            (isGoogleUser && user ? (
               <div className="user-pill">
                 <span className="user-pill-name">
-                  {user.displayName || 'Jugador'}
+                  {user.displayName || 'Anfitrión'}
                 </span>
                 <button
                   type="button"
@@ -149,13 +162,13 @@ export const App: React.FC = () => {
                 onClick={handleSignIn}
               >
                 <LogIn size={16} />
-                <span>Iniciar sesión con Google</span>
+                <span>Acceso anfitrión</span>
               </button>
             ))}
         </div>
       </header>
 
-      {(bannerError || (showExternalAuthLink && !user)) && (
+      {(bannerError || (showExternalAuthLink && !isGoogleUser)) && (
         <div className="toast-layer">
           {bannerError ? (
             <div className="alert-banner" role="alert">
@@ -212,6 +225,7 @@ export const App: React.FC = () => {
           user={user}
           initialRoomCode={initialInviteCode}
           onEnsureAuth={handleSignIn}
+          onEnsureAnonymous={handleAnonymousSignIn}
           onEnterRoom={handleEnterRoom}
           onError={(msg) => setBannerError(msg)}
         />

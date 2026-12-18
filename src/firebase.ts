@@ -2,6 +2,7 @@ import { initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
+  signInAnonymously,
   signInWithPopup,
   signOut,
   type Auth,
@@ -175,6 +176,46 @@ export async function signInWithGoogle(): Promise<SignInResult> {
       user: null,
       needsExternalBrowser: popupProblem || isEmbeddedIframe(),
       errorMessage: message,
+    };
+  }
+}
+
+export async function ensureAnonymousSignIn(): Promise<{
+  user: User | null;
+  errorMessage: string | null;
+}> {
+  if (!isFirebaseConfigured || !auth) {
+    return {
+      user: null,
+      errorMessage: 'Falta configurar las variables VITE_FIREBASE_* en .env.',
+    };
+  }
+
+  if (auth.currentUser) {
+    return { user: auth.currentUser, errorMessage: null };
+  }
+
+  try {
+    const result = await signInAnonymously(auth);
+    return { user: result.user, errorMessage: null };
+  } catch (err: unknown) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+    if (
+      code === 'auth/admin-restricted-operation' ||
+      code === 'auth/operation-not-allowed'
+    ) {
+      return {
+        user: null,
+        errorMessage:
+          'Activa el proveedor «Anónimo» en Firebase Console → Authentication → Sign-in method para permitir jugadores sin cuenta.',
+      };
+    }
+    return {
+      user: null,
+      errorMessage: 'No pudimos conectarte a la sala. Inténtalo de nuevo.',
     };
   }
 }

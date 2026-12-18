@@ -21,6 +21,7 @@ interface LobbyViewProps {
   user: User | null;
   initialRoomCode: string;
   onEnsureAuth: () => Promise<User | null>;
+  onEnsureAnonymous: () => Promise<User | null>;
   onEnterRoom: (code: string) => void;
   onError: (msg: string) => void;
 }
@@ -38,11 +39,13 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   user,
   initialRoomCode,
   onEnsureAuth,
+  onEnsureAnonymous,
   onEnterRoom,
   onError,
 }) => {
   const canCreateRoom = Boolean(
     user &&
+      !user.isAnonymous &&
       user.emailVerified &&
       user.email?.toLowerCase() === ROOM_CREATOR_EMAIL
   );
@@ -123,14 +126,19 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
       onError('Introduce un código de sala válido de 6 caracteres.');
       return;
     }
+    const chosenName = displayName.trim();
+    if (!chosenName && (!user || user.isAnonymous)) {
+      onError('Escribe tu nombre para unirte a la partida.');
+      return;
+    }
     setBusy(true);
     try {
-      const authed = await onEnsureAuth();
+      const authed = await onEnsureAnonymous();
       if (!authed) return;
       const res = await joinRoom(
         authed,
         cleaned,
-        displayName || authed.displayName || 'Jugador'
+        chosenName || authed.displayName || 'Jugador'
       );
       if (!res.ok) {
         onError(res.reason);
@@ -337,6 +345,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   maxLength={40}
+                  required={!user || user.isAnonymous}
                 />
               </div>
 
@@ -349,10 +358,10 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                 <span>{busy ? 'Entrando...' : 'Unirse a la sala'}</span>
                 <ArrowRight size={17} />
               </button>
-              {!user && (
+              {(!user || user.isAnonymous) && (
                 <div className="host-signin-row">
                   <p className="auth-micro-note">
-                    Al entrar iniciarás sesión con Google para sincronizar tu marcador.
+                    No necesitas cuenta ni iniciar sesión para unirte a una sala.
                   </p>
                   <button
                     type="button"
@@ -360,7 +369,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                     className="host-signin-link"
                     onClick={() => onEnsureAuth()}
                   >
-                    ¿Eres el anfitrión? Inicia sesión para crear una sala
+                    ¿Eres el anfitrión? Inicia sesión con Google para crear una sala
                   </button>
                 </div>
               )}
