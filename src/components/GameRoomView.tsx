@@ -206,6 +206,51 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
     }
   }, [speech.isListening, user, code, room, me]);
 
+  // Mantener la pantalla despierta en móviles durante la partida (ideal en llamadas de WhatsApp)
+  useEffect(() => {
+    if (room?.status !== 'playing') return;
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+    };
+    if (!nav.wakeLock) return;
+
+    let active = true;
+    let sentinel: { release: () => Promise<void> } | null = null;
+
+    const acquire = async () => {
+      try {
+        const lock = await nav.wakeLock!.request('screen');
+        if (!active) {
+          lock.release().catch(() => {});
+          return;
+        }
+        sentinel = lock;
+      } catch {
+        // Ignorar si el navegador o el ahorro de batería bloquean Wake Lock
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        acquire();
+      }
+    };
+
+    acquire();
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', handleVisibility);
+      sentinel?.release().catch(() => {});
+    };
+  }, [room?.status]);
+
+  const handleRingSolve = useCallback(() => {
+    if (!room || room.status !== 'playing' || room.roundStatus !== 'active') return;
+    attemptClaim([activeWord]);
+  }, [room, activeWord, attemptClaim]);
+
   const handleTextSubmit = async (guess: string) => {
     if (!room || room.status !== 'playing' || room.roundStatus !== 'active') return;
     if (doesTranscriptMatchWord(guess, activeWord)) {
@@ -402,8 +447,7 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                       aria-hidden="true"
                     />
                     <span className="status-slot-text">
-                      Di la palabra del <strong>{activeMeta.label}</strong> (
-                      {activeMeta.colorName}) · {activeMeta.basePoints} pts + rapidez
+                      Anillo <strong>{activeMeta.label}</strong> ({activeMeta.colorName}): toca las 2 primeras letras o di la palabra · {activeMeta.basePoints} pts + rapidez
                     </span>
                   </div>
                 )}
@@ -414,6 +458,8 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                 showStartLetter={room.hintRevealed}
                 isSolved={room.roundStatus !== 'active'}
                 solvedWord={room.roundWinWord || activeWord}
+                roundKey={room.roundIndex}
+                onRingSolve={handleRingSolve}
               />
 
               {isHost && (
