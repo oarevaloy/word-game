@@ -17,22 +17,14 @@ El proyecto de Firebase **`words-game-4821`** ya tiene configurados:
 - Inicio de sesión con Google activado (`words-game-4821.web.app`, `words-game-4821.firebaseapp.com`, `localhost`)
 - Workflows de GitHub Actions en `.github/workflows/firebase-hosting-deploy.yml` (producción en `main`) y `.github/workflows/firebase-hosting-pull-request.yml` (vistas previas en PRs)
 
-### Activar el secreto de GitHub Actions (1 solo paso)
+### Secretos configurados en GitHub Actions
 
-En tu ordenador, ejecuta una vez:
+El repositorio ya tiene configurados los dos secretos necesarios en **Settings → Secrets and variables → Actions**:
 
-```bash
-firebase login
-firebase init hosting:github
-```
+- `FIREBASE_SERVICE_ACCOUNT`: cuenta de servicio `github-action-hosting@words-game-4821.iam.gserviceaccount.com` con rol `Firebase Hosting Admin`.
+- `VITE_FIREBASE_API_KEY`: clave Web API del proyecto `words-game-4821` (inyectada al compilar).
 
-O crea manualmente una cuenta de servicio con el rol **Firebase Hosting Admin** en `words-game-4821`, descarga su JSON y guárdalo en GitHub → **Settings → Secrets and variables → Actions** con el nombre:
-
-```
-FIREBASE_SERVICE_ACCOUNT_WORDS_GAME_4821
-```
-
-A partir de ese momento, cada push a `main` compilará y publicará automáticamente en **https://words-game-4821.web.app**.
+Cada push a `main` compila y publica automáticamente en **https://words-game-4821.web.app**.
 
 ### Conectar tu dominio personalizado (HTTPS gratis)
 

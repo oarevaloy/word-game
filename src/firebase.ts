@@ -10,7 +10,6 @@ import {
 import { getFirestore, type Firestore } from 'firebase/firestore';
 
 const DEFAULT_FIREBASE_CONFIG = {
-  apiKey: 'AIzaSyBP8Bd1eWyBF04n5u_9aNLMNzwa7ERokXg',
   authDomain: 'words-game-4821.firebaseapp.com',
   projectId: 'words-game-4821',
   storageBucket: 'words-game-4821.firebasestorage.app',
@@ -19,7 +18,7 @@ const DEFAULT_FIREBASE_CONFIG = {
 };
 
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY?.trim() || DEFAULT_FIREBASE_CONFIG.apiKey,
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY?.trim() || '',
   authDomain:
     import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim() || DEFAULT_FIREBASE_CONFIG.authDomain,
   projectId:
