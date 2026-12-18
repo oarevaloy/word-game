@@ -4,7 +4,6 @@ import { getActiveWord, RING_META, type RingId, toRingLetters, type WordCard } f
 
 interface WordRingCardProps {
   card: WordCard;
-  showStartLetter: boolean;
   isSolved: boolean;
   solvedWord?: string;
   roundKey?: number | string;
@@ -13,7 +12,12 @@ interface WordRingCardProps {
 }
 
 const CENTER = 210;
-const DRAG_THRESHOLD_PX = 8;
+const SVG_SIZE = 420;
+const MIN_TAP_RADIUS = 40;
+const MAX_TAP_RADIUS = 206;
+const DRAG_THRESHOLD_PX = 16;
+const FAST_TAP_MAX_MS = 220;
+const FAST_TAP_MAX_PX = 26;
 const WRONG_TAP_COOLDOWN_MS = 3000;
 
 interface RingSpec {
@@ -30,7 +34,6 @@ interface RingSpec {
 
 export const WordRingCard: React.FC<WordRingCardProps> = ({
   card,
-  showStartLetter,
   isSolved,
   solvedWord,
   roundKey,
@@ -39,6 +42,7 @@ export const WordRingCard: React.FC<WordRingCardProps> = ({
 }) => {
   const [rotation, setRotation] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [pressedIdx, setPressedIdx] = useState<number | null>(null);
   const [firstTapIdx, setFirstTapIdx] = useState<number | null>(null);
   const [wrongPair, setWrongPair] = useState<[number, number] | null>(null);
   const [solvedPair, setSolvedPair] = useState<[number, number] | null>(null);
@@ -49,26 +53,33 @@ export const WordRingCard: React.FC<WordRingCardProps> = ({
   const wrongTimerRef = useRef<number | null>(null);
   const dragStateRef = useRef<{
     active: boolean;
+    pointerId: number | null;
     moved: boolean;
+    startTime: number;
     startX: number;
     startY: number;
+    maxDist: number;
     startAngle: number;
     startRotation: number;
     tappedIdx: number | null;
   }>({
     active: false,
+    pointerId: null,
     moved: false,
+    startTime: 0,
     startX: 0,
     startY: 0,
+    maxDist: 0,
     startAngle: 0,
     startRotation: 0,
     tappedIdx: null,
   });
 
-  const canTapRing = Boolean(onRingSolve) && !isSolved && !showStartLetter;
+  const canTapRing = Boolean(onRingSolve) && !isSolved;
   const activeLettersCount = toRingLetters(getActiveWord(card)).length;
 
   useEffect(() => {
+    setPressedIdx(null);
     setFirstTapIdx(null);
     setWrongPair(null);
     setSolvedPair(null);
@@ -81,11 +92,12 @@ export const WordRingCard: React.FC<WordRingCardProps> = ({
   }, [card.outerWord, card.middleWord, card.innerWord, card.activeRing, roundKey]);
 
   useEffect(() => {
-    if (isSolved || showStartLetter) {
+    if (isSolved) {
+      setPressedIdx(null);
       setFirstTapIdx(null);
       setWrongPair(null);
     }
-  }, [isSolved, showStartLetter]);
+  }, [isSolved]);
 
   useEffect(() => {
     if (cooldownUntil <= Date.now()) {
@@ -150,15 +162,41 @@ export const WordRingCard: React.FC<WordRingCardProps> = ({
     },
   ];
 
+  const activeRingSpec = rings.find((r) => r.id === card.activeRing) ?? rings[0];
   const activeMeta = RING_META[card.activeRing];
 
-  const getPointerAngle = (clientX: number, clientY: number): number => {
+  const getPointerPolar = (clientX: number, clientY: number) => {
     const svg = svgRef.current;
-    if (!svg) return 0;
+    if (!svg) return { radius: 0, angleDeg: 0 };
     const rect = svg.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    return (Math.atan2(clientY - cy, clientX - cx) * 180) / Math.PI;
+    if (rect.width === 0 || rect.height === 0) return { radius: 0, angleDeg: 0 };
+    const svgX = ((clientX - rect.left) / rect.width) * SVG_SIZE;
+    const svgY = ((clientY - rect.top) / rect.height) * SVG_SIZE;
+    const dx = svgX - CENTER;
+    const dy = svgY - CENTER;
+    return {
+      radius: Math.hypot(dx, dy),
+      angleDeg: (Math.atan2(dy, dx) * 180) / Math.PI,
+    };
+  };
+
+  /**
+   * Mapea cualquier toque sobre la zona de anillos (sin zonas muertas) al sector
+   * angular más cercano del anillo activo, compensando la rotación actual.
+   */
+  const resolveLetterIndexFromPoint = (clientX: number, clientY: number): number | null => {
+    if (!canTapRing) return null;
+    const { radius, angleDeg } = getPointerPolar(clientX, clientY);
+    if (radius < MIN_TAP_RADIUS || radius > MAX_TAP_RADIUS) return null;
+
+    const count = activeLettersCount;
+    if (count <= 0) return null;
+
+    const cardDeg = angleDeg - rotation;
+    const relDeg = (((cardDeg + 90) % 360) + 360) % 360;
+    const step = 360 / count;
+    const slot = Math.round(relDeg / step) % count;
+    return (((slot - activeRingSpec.offset) % count) + count) % count;
   };
 
   const handleLetterTap = (idx: number) => {
@@ -206,75 +244,105 @@ export const WordRingCard: React.FC<WordRingCardProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    const targetEl = e.target as Element | null;
-    const letterNode = targetEl?.closest?.('[data-active-letter-idx]');
-    const rawIdx = letterNode?.getAttribute('data-active-letter-idx');
-    const tappedIdx = rawIdx !== null && rawIdx !== undefined ? Number(rawIdx) : null;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
 
-    e.currentTarget.setPointerCapture(e.pointerId);
+    const { angleDeg } = getPointerPolar(e.clientX, e.clientY);
+    const tappedIdx = resolveLetterIndexFromPoint(e.clientX, e.clientY);
+
     dragStateRef.current = {
       active: true,
+      pointerId: e.pointerId,
       moved: false,
+      startTime: performance.now(),
       startX: e.clientX,
       startY: e.clientY,
-      startAngle: getPointerAngle(e.clientX, e.clientY),
+      maxDist: 0,
+      startAngle: angleDeg,
       startRotation: rotation,
-      tappedIdx: Number.isFinite(tappedIdx) ? tappedIdx : null,
+      tappedIdx,
     };
+
+    if (tappedIdx !== null && canTapRing && cooldownSec === 0 && !solvedPair) {
+      setPressedIdx(tappedIdx);
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const state = dragStateRef.current;
-    if (!state.active) return;
+    if (!state.active || state.pointerId !== e.pointerId) return;
 
-    if (!state.moved) {
-      const dist = Math.hypot(e.clientX - state.startX, e.clientY - state.startY);
-      if (dist < DRAG_THRESHOLD_PX) return;
-      state.moved = true;
-      state.startAngle = getPointerAngle(e.clientX, e.clientY);
-      state.startRotation = rotation;
-      setIsDragging(true);
+    const dist = Math.hypot(e.clientX - state.startX, e.clientY - state.startY);
+    if (dist > state.maxDist) {
+      state.maxDist = dist;
     }
 
-    const currentAngle = getPointerAngle(e.clientX, e.clientY);
-    const delta = currentAngle - state.startAngle;
+    if (!state.moved) {
+      if (dist < DRAG_THRESHOLD_PX) return;
+      state.moved = true;
+      const { angleDeg } = getPointerPolar(e.clientX, e.clientY);
+      state.startAngle = angleDeg;
+      state.startRotation = rotation;
+      setPressedIdx(null);
+      setIsDragging(true);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignorar si el navegador no soporta captura tardía
+      }
+    }
+
+    const { angleDeg } = getPointerPolar(e.clientX, e.clientY);
+    const delta = angleDeg - state.startAngle;
     setRotation(state.startRotation + delta);
   };
 
-  const handlePointerUp = () => {
-    const { active, moved, tappedIdx } = dragStateRef.current;
+  const handlePointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    const state = dragStateRef.current;
+    if (!state.active || state.pointerId !== e.pointerId) return;
+
+    const elapsed = performance.now() - state.startTime;
+    const isTap =
+      !state.moved || (elapsed <= FAST_TAP_MAX_MS && state.maxDist <= FAST_TAP_MAX_PX);
+    const tappedIdx =
+      state.tappedIdx ?? resolveLetterIndexFromPoint(e.clientX, e.clientY);
+
     dragStateRef.current.active = false;
+    dragStateRef.current.pointerId = null;
+    setPressedIdx(null);
     setIsDragging(false);
 
-    if (active && !moved && tappedIdx !== null) {
+    if (isTap && tappedIdx !== null) {
+      if (state.moved) {
+        // Restaurar cualquier micro-giro accidental de un toque rápido
+        setRotation(state.startRotation);
+      }
       handleLetterTap(tappedIdx);
     }
   };
 
-  const handlePointerCancel = () => {
+  const handlePointerCancel = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (dragStateRef.current.pointerId !== e.pointerId) return;
     dragStateRef.current.active = false;
+    dragStateRef.current.pointerId = null;
+    setPressedIdx(null);
     setIsDragging(false);
   };
 
   const tapStatusClass = isSolved
     ? 'is-solved'
-    : showStartLetter
-      ? 'is-muted'
-      : cooldownSec > 0
-        ? 'is-cooldown'
-        : firstTapIdx !== null
-          ? 'is-selecting'
-          : '';
+    : cooldownSec > 0
+      ? 'is-cooldown'
+      : firstTapIdx !== null
+        ? 'is-selecting'
+        : '';
 
   const tapStatusText = isSolved
     ? '¡Ronda completada!'
-    : showStartLetter
-      ? 'Pista activa: dilo por voz o escríbelo abajo'
-      : cooldownSec > 0
-        ? `Ese no es el inicio · Espera ${cooldownSec}s...`
-        : firstTapIdx !== null
-          ? '1.ª letra marcada · Toca la siguiente en sentido horario'
-          : '¿En llamada? Toca la 1.ª y 2.ª letra en el anillo';
+    : cooldownSec > 0
+      ? `Ese no es el inicio · Espera ${cooldownSec}s...`
+      : firstTapIdx !== null
+        ? '1.ª letra marcada · Toca la siguiente en sentido horario'
+        : 'Toca la 1.ª y 2.ª letra en el anillo para responder';
 
   return (
     <div className="ring-card-wrapper">
@@ -359,7 +427,8 @@ export const WordRingCard: React.FC<WordRingCardProps> = ({
                     const angleRad = (angleDeg * Math.PI) / 180;
                     const x = CENTER + ring.radius * Math.cos(angleRad);
                     const y = CENTER + ring.radius * Math.sin(angleRad);
-                    const isStart = idx === 0 && isActive && (showStartLetter || isSolved);
+                    const isStart = idx === 0 && isActive && isSolved;
+                    const isPressed = isActive && pressedIdx === idx;
                     const isSelectedFirst = isActive && firstTapIdx === idx;
                     const isNextCandidate = isActive && nextExpectedIdx === idx;
                     const isWrongHit =
@@ -383,26 +452,25 @@ export const WordRingCard: React.FC<WordRingCardProps> = ({
                       <g
                         key={`${ring.id}-${idx}`}
                         transform={`translate(${x}, ${y}) rotate(${angleDeg + 90})`}
-                        data-active-letter-idx={isActive && canTapRing ? idx : undefined}
                         className={
                           isActive && canTapRing && cooldownSec === 0
                             ? 'ring-letter-tappable'
                             : undefined
                         }
                       >
-                        {isActive && canTapRing && (
+                        {isPressed && !isSelectedFirst && !isWrongHit && !isSolvedHit && (
                           <circle
                             cx="0"
                             cy="0"
-                            r={ring.bandWidth * 0.48}
-                            fill="transparent"
+                            r={ring.fontSize * 0.84}
+                            fill="rgba(255, 253, 249, 0.28)"
                           />
                         )}
                         {isNextCandidate && !isWrongHit && !isSolvedHit && (
                           <circle
                             cx="0"
                             cy="0"
-                            r={ring.fontSize * 0.76}
+                            r={ring.fontSize * 0.78}
                             fill="rgba(255, 253, 249, 0.18)"
                             stroke="#FFFDF9"
                             strokeWidth="1.8"
@@ -414,16 +482,16 @@ export const WordRingCard: React.FC<WordRingCardProps> = ({
                             <circle
                               cx="0"
                               cy="0"
-                              r={ring.fontSize * 0.9}
+                              r={ring.fontSize * 0.92}
                               fill="none"
                               stroke="#FFFDF9"
                               strokeWidth="1.8"
-                              opacity="0.7"
+                              opacity="0.75"
                             />
                             <circle
                               cx="0"
                               cy="0"
-                              r={ring.fontSize * 0.74}
+                              r={ring.fontSize * 0.76}
                               fill="#FFFDF9"
                               stroke="#1F1C18"
                               strokeWidth="2.4"
@@ -434,7 +502,7 @@ export const WordRingCard: React.FC<WordRingCardProps> = ({
                           <circle
                             cx="0"
                             cy="0"
-                            r={ring.fontSize * 0.76}
+                            r={ring.fontSize * 0.78}
                             fill="#B42318"
                             stroke="#FFFDF9"
                             strokeWidth="2.2"
@@ -444,7 +512,7 @@ export const WordRingCard: React.FC<WordRingCardProps> = ({
                           <circle
                             cx="0"
                             cy="0"
-                            r={ring.fontSize * 0.76}
+                            r={ring.fontSize * 0.78}
                             fill="#1E7F4B"
                             stroke="#FFFDF9"
                             strokeWidth="2.2"
@@ -454,7 +522,7 @@ export const WordRingCard: React.FC<WordRingCardProps> = ({
                           <circle
                             cx="0"
                             cy="0"
-                            r={ring.fontSize * 0.72}
+                            r={ring.fontSize * 0.74}
                             fill="#FFFDF9"
                             stroke="#1F1C18"
                             strokeWidth="2.2"
@@ -580,7 +648,7 @@ export const WordRingCard: React.FC<WordRingCardProps> = ({
           <RotateCcw size={15} />
           <span>Girar -45°</span>
         </button>
-        <span className="ring-drag-hint">Arrastra la tarjeta para girarla</span>
+        <span className="ring-drag-hint">Arrastra para girar · Toca para marcar</span>
         <button
           type="button"
           id="btn-rotate-right"

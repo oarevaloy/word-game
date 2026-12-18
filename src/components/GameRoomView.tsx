@@ -5,9 +5,7 @@ import {
   Copy,
   Crown,
   Flame,
-  HelpCircle,
   LogOut,
-  Mic,
   Play,
   RotateCw,
   SkipForward,
@@ -15,29 +13,20 @@ import {
   Users,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
-import {
-  doesTranscriptMatchWord,
-  getActiveWord,
-  RING_META,
-} from '../data/words';
-import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
+import { getActiveWord, RING_META } from '../data/words';
 import {
   advanceRound,
   leaveRoom,
   type PlayerDoc,
-  revealHint,
   type RoomDoc,
   skipRound,
   startGame,
   submitGuess,
   subscribeToPlayers,
   subscribeToRoom,
-  updateMicStatus,
 } from '../services/roomService';
 import { WordRingCard } from './WordRingCard';
-import { VoiceDock } from './VoiceDock';
 import {
-  playHintSound,
   playNewCardSound,
   playVictoryFanfare,
   playWinChime,
@@ -63,7 +52,6 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [feedback, setFeedback] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
   const claimingRoundRef = useRef<number | null>(null);
@@ -107,7 +95,6 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
   }, [code, onError]);
 
   const isHost = room?.hostId === user.uid;
-  const me = players.find((p) => p.uid === user.uid);
   const activeWord = room ? getActiveWord(room.currentCard) : '';
   const activeMeta = room ? RING_META[room.currentCard.activeRing] : RING_META.outer;
 
@@ -116,7 +103,6 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
 
     if (room.status === 'playing' && room.roundIndex !== prevRoundIndexRef.current) {
       claimingRoundRef.current = null;
-      setFeedback(null);
       if (prevRoundIndexRef.current > 0) {
         playNewCardSound(muted);
       }
@@ -158,54 +144,6 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
     return () => window.clearTimeout(timer);
   }, [room, isHost, user, code]);
 
-  const attemptClaim = useCallback(
-    async (alternatives: string[]) => {
-      if (!room) return;
-      if (room.status !== 'playing' || room.roundStatus !== 'active') return;
-      if (claimingRoundRef.current === room.roundIndex) return;
-
-      claimingRoundRef.current = room.roundIndex;
-      try {
-        const res = await submitGuess(user, code, alternatives);
-        if (res.won) {
-          setFeedback(`¡Punto para ti! +${res.points} pts por «${res.word}»`);
-        } else if (res.matched) {
-          setFeedback('¡Alguien se te adelantó por milésimas!');
-        } else {
-          claimingRoundRef.current = null;
-        }
-      } catch {
-        claimingRoundRef.current = null;
-      }
-    },
-    [room, user, code]
-  );
-
-  const handleTranscript = useCallback(
-    (alternatives: string[]) => {
-      if (!room || room.status !== 'playing' || room.roundStatus !== 'active') return;
-      for (const alt of alternatives) {
-        if (doesTranscriptMatchWord(alt, activeWord)) {
-          attemptClaim(alternatives);
-          return;
-        }
-      }
-    },
-    [room, activeWord, attemptClaim]
-  );
-
-  const speech = useSpeechRecognition({
-    onTranscript: handleTranscript,
-    enabled: room?.status === 'playing',
-  });
-
-  useEffect(() => {
-    if (!room || !me) return;
-    if (me.isMicOn !== speech.isListening) {
-      updateMicStatus(user, code, speech.isListening);
-    }
-  }, [speech.isListening, user, code, room, me]);
-
   // Mantener la pantalla despierta en móviles durante la partida (ideal en llamadas de WhatsApp)
   useEffect(() => {
     if (room?.status !== 'playing') return;
@@ -246,19 +184,29 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
     };
   }, [room?.status]);
 
+  const attemptClaim = useCallback(
+    async (alternatives: string[]) => {
+      if (!room) return;
+      if (room.status !== 'playing' || room.roundStatus !== 'active') return;
+      if (claimingRoundRef.current === room.roundIndex) return;
+
+      claimingRoundRef.current = room.roundIndex;
+      try {
+        const res = await submitGuess(user, code, alternatives);
+        if (!res.won && !res.matched) {
+          claimingRoundRef.current = null;
+        }
+      } catch {
+        claimingRoundRef.current = null;
+      }
+    },
+    [room, user, code]
+  );
+
   const handleRingSolve = useCallback(() => {
     if (!room || room.status !== 'playing' || room.roundStatus !== 'active') return;
     attemptClaim([activeWord]);
   }, [room, activeWord, attemptClaim]);
-
-  const handleTextSubmit = async (guess: string) => {
-    if (!room || room.status !== 'playing' || room.roundStatus !== 'active') return;
-    if (doesTranscriptMatchWord(guess, activeWord)) {
-      await attemptClaim([guess]);
-    } else {
-      setFeedback(`«${guess}» no coincide con el anillo ${activeMeta.shortLabel.toLowerCase()}.`);
-    }
-  };
 
   const handleCopyInvite = async () => {
     const shareUrl = `${window.location.origin}/?sala=${code}`;
@@ -286,7 +234,6 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
 
   const handleLeave = async () => {
     leavingRef.current = true;
-    speech.stop();
     try {
       await leaveRoom(user, code);
     } catch {
@@ -366,7 +313,7 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
           {room.status === 'waiting' && (
             <div className="waiting-card">
               <p className="eyebrow-label">SALA DE ESPERA</p>
-              <h1>¡Prepara el micrófono!</h1>
+              <h1>¡Prepárate para tocar!</h1>
               <p className="waiting-subtitle">
                 Comparte el código <strong>{room.code}</strong> o el enlace de invitación para que tus amigos entren desde su móvil u ordenador.
               </p>
@@ -447,7 +394,7 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                       aria-hidden="true"
                     />
                     <span className="status-slot-text">
-                      Anillo <strong>{activeMeta.label}</strong> ({activeMeta.colorName}): toca las 2 primeras letras o di la palabra · {activeMeta.basePoints} pts + rapidez
+                      Anillo <strong>{activeMeta.label}</strong> ({activeMeta.colorName}): toca las 2 primeras letras en sentido horario · {activeMeta.basePoints} pts + rapidez
                     </span>
                   </div>
                 )}
@@ -455,7 +402,6 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
 
               <WordRingCard
                 card={room.currentCard}
-                showStartLetter={room.hintRevealed}
                 isSolved={room.roundStatus !== 'active'}
                 solvedWord={room.roundWinWord || activeWord}
                 roundKey={room.roundIndex}
@@ -465,32 +411,15 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
               {isHost && (
                 <div className="host-controls-bar">
                   {room.roundStatus === 'active' ? (
-                    <>
-                      <button
-                        type="button"
-                        id="btn-host-hint"
-                        className="btn-secondary"
-                        disabled={room.hintRevealed}
-                        onClick={() => {
-                          revealHint(user, code).catch(() => {});
-                          playHintSound(muted);
-                        }}
-                      >
-                        <HelpCircle size={15} />
-                        <span>
-                          {room.hintRevealed ? 'Pista revelada' : 'Dar pista (1.ª letra)'}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        id="btn-host-skip"
-                        className="btn-secondary"
-                        onClick={() => skipRound(user, code).catch(() => {})}
-                      >
-                        <SkipForward size={15} />
-                        <span>Saltar tarjeta</span>
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      id="btn-host-skip"
+                      className="btn-secondary"
+                      onClick={() => skipRound(user, code).catch(() => {})}
+                    >
+                      <SkipForward size={15} />
+                      <span>Saltar tarjeta</span>
+                    </button>
                   ) : (
                     <button
                       type="button"
@@ -508,20 +437,6 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                   )}
                 </div>
               )}
-
-              <VoiceDock
-                isSupported={speech.isSupported}
-                isListening={speech.isListening}
-                isSpeaking={speech.isSpeaking}
-                lastHeard={speech.lastHeard}
-                error={speech.error}
-                dialect={speech.dialect}
-                onDialectChange={speech.setDialect}
-                onToggleMic={speech.toggle}
-                onTextSubmit={handleTextSubmit}
-                disabled={room.roundStatus !== 'active'}
-                feedbackText={feedback}
-              />
             </>
           )}
 
@@ -631,11 +546,6 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                         {player.streak >= 2 && (
                           <span className="mini-streak">
                             <Flame size={12} /> {player.streak}
-                          </span>
-                        )}
-                        {player.isMicOn && (
-                          <span className="mic-live-tag" title="Micrófono activo">
-                            <Mic size={11} /> Voz
                           </span>
                         )}
                       </div>

@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
-  Mic,
   Play,
   PlusCircle,
+  Pointer,
   Trophy,
   Users,
 } from 'lucide-react';
@@ -156,12 +156,12 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
     <main className="lobby-layout lobby-multiplayer-only">
       {/* Columna izquierda: presentación y reglas del juego */}
       <section className="lobby-intro" aria-label="Cómo se juega a Letra a Letra">
-        <p className="eyebrow-label">JUEGO MULTIJUGADOR POR VOZ</p>
+        <p className="eyebrow-label">JUEGO MULTIJUGADOR EN VIVO</p>
         <h1 className="hero-title lobby-hero-title">
-          Descubre la palabra en el círculo y grítala antes que nadie
+          Descubre la palabra en el círculo y márcala antes que nadie
         </h1>
         <p className="lobby-lead">
-          Todos los jugadores ven la misma tarjeta circular en tiempo real. Lee el anillo del color activo en sentido horario, di la palabra por tu micrófono y suma puntos por rapidez.
+          Todos los jugadores ven la misma tarjeta circular en tiempo real. Lee el anillo del color activo en sentido horario, toca las 2 primeras letras de la palabra y suma puntos por rapidez.
         </p>
 
         <div className="ring-legend-row" aria-label="Anillos de dificultad">
@@ -193,12 +193,12 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
               <strong>Mira el centro de la tarjeta</strong> para saber en qué anillo (Terracota, Turquesa o Ámbar) está escondida la palabra.
             </li>
             <li>
-              <strong>Activa tu micrófono</strong> y grita la palabra en voz alta: el primer jugador en decirla gana la ronda y un bono de velocidad.
+              <strong>Toca la 1.ª y 2.ª letra</strong> de la palabra en sentido horario sobre el anillo: el primero en marcarla gana la ronda y un bono de velocidad.
             </li>
           </ol>
           <div className="rules-highlights">
             <span>
-              <Mic size={14} /> Micrófono en español (o teclado)
+              <Pointer size={14} /> Control táctil rápido (compatible con llamadas)
             </span>
             <span>
               <Trophy size={14} /> Puntuación en tiempo real
@@ -216,7 +216,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           </div>
           <p className="panel-subtitle">
             {canCreateRoom
-              ? 'Crea una sala privada o únete con un código de 6 letras. Todos ven la misma tarjeta y el primero en decir la palabra gana.'
+              ? 'Crea una sala privada o únete con un código de 6 letras. Todos ven la misma tarjeta y el primero en marcar la palabra gana.'
               : 'Únete a una partida con el código de 6 caracteres que compartió el anfitrión. Todos ven la misma tarjeta en vivo.'}
           </p>
 
