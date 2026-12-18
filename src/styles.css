@@ -30,6 +30,8 @@ html,
 body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  overflow-x: clip;
   background: radial-gradient(circle at 18% 0%, #fcf8f0 0%, var(--bg-paper) 65%, #ede5d6 100%);
   color: var(--ink);
   font-family: var(--font-sans);
@@ -44,6 +46,7 @@ select {
 }
 
 .app-shell {
+  width: 100%;
   max-width: 1180px;
   margin: 0 auto;
   padding: 14px 18px 36px;
@@ -51,6 +54,7 @@ select {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  overflow-x: clip;
 }
 
 /* Header */
@@ -58,20 +62,23 @@ select {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   padding: 6px 2px;
+  width: 100%;
+  min-width: 0;
 }
 
 .brand-button {
   display: inline-flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   background: transparent;
   border: none;
-  padding: 4px 6px;
+  padding: 4px 4px;
   cursor: pointer;
   color: var(--ink);
   border-radius: var(--radius-sm);
+  flex-shrink: 0;
 }
 
 .brand-emblem {
@@ -81,6 +88,7 @@ select {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 
 .emblem-ring {
@@ -115,23 +123,27 @@ select {
   font-size: 1.45rem;
   font-weight: 800;
   letter-spacing: -0.02em;
+  white-space: nowrap;
 }
 
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  min-width: 0;
 }
 
 .user-pill {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   background: var(--bg-surface);
   border: 1px solid var(--border-soft);
-  padding: 5px 8px 5px 14px;
+  padding: 5px 8px 5px 12px;
   border-radius: 999px;
   box-shadow: var(--shadow-soft);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .user-pill-name {
@@ -1338,12 +1350,51 @@ select {
   gap: 5px;
 }
 
+/* Prevent CSS Grid intrinsic overflow on narrow mobile viewports (iPhone Safari) */
+.room-layout,
+.room-topbar,
+.room-body-grid,
+.room-stage,
+.scoreboard-panel,
+.multiplayer-panel,
+.lobby-intro,
+.panel-card,
+.waiting-card,
+.podium-card,
+.podium-list,
+.podium-row,
+.podium-player-info,
+.scoreboard-row {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.podium-card h1,
+.waiting-card h1 {
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.podium-player-info strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.podium-score,
+.host-tag,
+.score-points {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 /* Mobile Responsive */
 @media (max-width: 880px) {
   .lobby-layout,
   .lobby-multiplayer-only,
   .room-body-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
   }
 
   .lobby-multiplayer-only {
@@ -1361,15 +1412,17 @@ select {
   }
 
   .ring-legend-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .app-shell {
-    padding: 10px 12px 28px;
+    padding: 10px max(12px, env(safe-area-inset-right)) 28px
+      max(12px, env(safe-area-inset-left));
   }
 
   .practice-stage,
-  .room-stage {
+  .room-stage,
+  .panel-card {
     padding: 16px 14px;
   }
 
@@ -1378,23 +1431,65 @@ select {
   }
 
   .ring-card-stage {
-    width: min(88vw, 355px);
+    width: min(100%, 355px);
   }
 
   .field-row-2 {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .brand-name {
-    font-size: 1.25rem;
+    font-size: 1.15rem;
+  }
+
+  .brand-emblem {
+    width: 28px;
+    height: 28px;
+  }
+
+  .emblem-ring.r1 {
+    width: 28px;
+    height: 28px;
+    border-width: 3.5px;
+  }
+
+  .emblem-ring.r2 {
+    width: 18px;
+    height: 18px;
+    border-width: 3px;
+  }
+
+  .emblem-ring.r3 {
+    width: 8px;
+    height: 8px;
+    border-width: 2.5px;
+  }
+
+  .user-pill {
+    gap: 4px;
+    padding: 4px 6px 4px 10px;
   }
 
   .user-pill-name {
-    max-width: 90px;
+    max-width: 78px;
+    font-size: 0.84rem;
+  }
+
+  .room-topbar {
+    padding: 8px 10px;
   }
 
   .room-name-label {
     display: none;
+  }
+
+  .podium-actions {
+    width: 100%;
+  }
+
+  .podium-actions .btn-primary,
+  .podium-actions .btn-secondary {
+    flex: 1 1 140px;
   }
 
   .voice-dock {
