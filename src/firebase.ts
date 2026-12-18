@@ -9,13 +9,28 @@ import {
 } from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
 
+const DEFAULT_FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyBP8Bd1eWyBF04n5u_9aNLMNzwa7ERokXg',
+  authDomain: 'words-game-4821.firebaseapp.com',
+  projectId: 'words-game-4821',
+  storageBucket: 'words-game-4821.firebasestorage.app',
+  messagingSenderId: '984521268399',
+  appId: '1:984521268399:web:21a4db721a871a1215485a',
+};
+
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY?.trim() || '',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim() || '',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim() || '',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET?.trim() || '',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() || '',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID?.trim() || '',
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY?.trim() || DEFAULT_FIREBASE_CONFIG.apiKey,
+  authDomain:
+    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim() || DEFAULT_FIREBASE_CONFIG.authDomain,
+  projectId:
+    import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim() || DEFAULT_FIREBASE_CONFIG.projectId,
+  storageBucket:
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET?.trim() ||
+    DEFAULT_FIREBASE_CONFIG.storageBucket,
+  messagingSenderId:
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() ||
+    DEFAULT_FIREBASE_CONFIG.messagingSenderId,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID?.trim() || DEFAULT_FIREBASE_CONFIG.appId,
 };
 
 const databaseId = import.meta.env.VITE_FIREBASE_DATABASE_ID?.trim() || '';
@@ -153,7 +168,8 @@ export async function signInWithGoogle(): Promise<SignInResult> {
     } else if (code === 'auth/popup-closed-by-user') {
       message = 'Cerraste la ventana de inicio de sesión antes de terminar.';
     } else if (code === 'auth/unauthorized-domain') {
-      message = 'Este dominio aún no está autorizado en Firebase Auth (Authentication -> Settings -> Authorized domains).';
+      message =
+        'Este dominio aún no está autorizado en Firebase Auth (Authentication -> Settings -> Authorized domains).';
     }
 
     return {
