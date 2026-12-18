@@ -193,7 +193,10 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
               <strong>Mira el centro de la tarjeta</strong> para saber en qué anillo (Terracota, Turquesa o Ámbar) está escondida la palabra.
             </li>
             <li>
-              <strong>Toca la 1.ª y 2.ª letra</strong> de la palabra en sentido horario sobre el anillo: el primero en marcarla gana la ronda y un bono de velocidad.
+              <strong>Toca la 1.ª y 2.ª letra</strong> de la palabra en sentido horario sobre el anillo: el primero en marcarla gana la ronda.
+            </li>
+            <li>
+              <strong>Puntuación por rapidez:</strong> sumas los puntos base del anillo (<strong>100</strong> Exterior, <strong>80</strong> Medio, <strong>60</strong> Interior) más un <strong>bono de hasta +50 pts</strong> que desciende gradualmente durante los primeros <strong>20 segundos</strong>.
             </li>
           </ol>
           <div className="rules-highlights">
@@ -201,7 +204,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
               <Pointer size={14} /> Control táctil rápido (compatible con llamadas)
             </span>
             <span>
-              <Trophy size={14} /> Puntuación en tiempo real
+              <Trophy size={14} /> Base + hasta +50 pts por rapidez
             </span>
           </div>
         </div>

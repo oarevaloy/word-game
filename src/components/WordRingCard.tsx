@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RotateCcw, RotateCw } from 'lucide-react';
 import { getActiveWord, RING_META, type RingId, toRingLetters, type WordCard } from '../data/words';
 
 interface WordRingCardProps {
@@ -564,7 +563,7 @@ export const WordRingCard: React.FC<WordRingCardProps> = ({
             r="38"
             fill={activeMeta.hex}
           />
-          {isSolved && solvedWord ? (
+          {isSolved && solvedWord && (
             <>
               <text
                 x={CENTER}
@@ -593,36 +592,6 @@ export const WordRingCard: React.FC<WordRingCardProps> = ({
                 {solvedWord}
               </text>
             </>
-          ) : (
-            <>
-              <text
-                x={CENTER}
-                y={CENTER - 7}
-                textAnchor="middle"
-                dominantBaseline="central"
-                fontSize="9"
-                fontWeight="600"
-                letterSpacing="0.1em"
-                fill="#FFFDF9"
-                opacity="0.88"
-                fontFamily="'Outfit', sans-serif"
-              >
-                ANILLO
-              </text>
-              <text
-                x={CENTER}
-                y={CENTER + 8}
-                textAnchor="middle"
-                dominantBaseline="central"
-                fontSize="12"
-                fontWeight="800"
-                letterSpacing="0.05em"
-                fill="#FFFDF9"
-                fontFamily="'Outfit', sans-serif"
-              >
-                {activeMeta.shortLabel.toUpperCase()}
-              </text>
-            </>
           )}
         </svg>
       </div>
@@ -637,29 +606,7 @@ export const WordRingCard: React.FC<WordRingCardProps> = ({
         </div>
       )}
 
-      <div className="ring-card-controls">
-        <button
-          type="button"
-          id="btn-rotate-left"
-          className="btn-ghost-sm"
-          onClick={() => setRotation((r) => r - 45)}
-          aria-label="Girar tarjeta a la izquierda"
-        >
-          <RotateCcw size={15} />
-          <span>Girar -45°</span>
-        </button>
-        <span className="ring-drag-hint">Arrastra para girar · Toca para marcar</span>
-        <button
-          type="button"
-          id="btn-rotate-right"
-          className="btn-ghost-sm"
-          onClick={() => setRotation((r) => r + 45)}
-          aria-label="Girar tarjeta a la derecha"
-        >
-          <span>Girar +45°</span>
-          <RotateCw size={15} />
-        </button>
-      </div>
+      <span className="ring-drag-hint">Arrastra la tarjeta para girarla</span>
     </div>
   );
 };

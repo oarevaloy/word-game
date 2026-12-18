@@ -1204,6 +1204,19 @@ select {
   text-align: right;
 }
 
+.scoreboard-scoring-note {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+.scoreboard-scoring-note strong {
+  color: var(--ink);
+}
+
 /* Loading / Empty */
 .centered-state {
   margin: 60px auto;

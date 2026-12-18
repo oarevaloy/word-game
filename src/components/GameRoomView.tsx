@@ -19,7 +19,6 @@ import {
   leaveRoom,
   type PlayerDoc,
   type RoomDoc,
-  skipRound,
   startGame,
   submitGuess,
   subscribeToPlayers,
@@ -371,7 +370,10 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                         ¡{room.roundWinnerName} acertó «{room.roundWinWord}»!
                       </strong>
                       <span>
-                        +{room.roundWinPoints} pts · Siguiente tarjeta...
+                        +{room.roundWinPoints} pts (
+                        {activeMeta.basePoints} base +{' '}
+                        {Math.max(0, room.roundWinPoints - activeMeta.basePoints)} rapidez) ·
+                        Siguiente tarjeta...
                       </span>
                     </div>
                   </div>
@@ -394,7 +396,9 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                       aria-hidden="true"
                     />
                     <span className="status-slot-text">
-                      Anillo <strong>{activeMeta.label}</strong> ({activeMeta.colorName}): toca las 2 primeras letras en sentido horario · {activeMeta.basePoints} pts + rapidez
+                      <strong>{activeMeta.label}</strong>: toca las 2 primeras letras ·{' '}
+                      {activeMeta.basePoints} base +{' '}
+                      {Math.max(0, Math.round(50 * Math.max(0, 1 - elapsedSec / 20)))} rapidez
                     </span>
                   </div>
                 )}
@@ -408,33 +412,21 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                 onRingSolve={handleRingSolve}
               />
 
-              {isHost && (
+              {isHost && room.roundStatus !== 'active' && (
                 <div className="host-controls-bar">
-                  {room.roundStatus === 'active' ? (
-                    <button
-                      type="button"
-                      id="btn-host-skip"
-                      className="btn-secondary"
-                      onClick={() => skipRound(user, code).catch(() => {})}
-                    >
-                      <SkipForward size={15} />
-                      <span>Saltar tarjeta</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      id="btn-host-next"
-                      className="btn-primary"
-                      onClick={() => advanceRound(user, code).catch(() => {})}
-                    >
-                      <Play size={15} />
-                      <span>
-                        {room.roundIndex >= room.totalRounds
-                          ? 'Ver podio final'
-                          : 'Siguiente tarjeta ahora'}
-                      </span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    id="btn-host-next"
+                    className="btn-primary"
+                    onClick={() => advanceRound(user, code).catch(() => {})}
+                  >
+                    <Play size={15} />
+                    <span>
+                      {room.roundIndex >= room.totalRounds
+                        ? 'Ver podio final'
+                        : 'Siguiente tarjeta ahora'}
+                    </span>
+                  </button>
                 </div>
               )}
             </>
@@ -555,6 +547,10 @@ export const GameRoomView: React.FC<GameRoomViewProps> = ({
                 );
               })}
             </ul>
+
+            <div className="scoreboard-scoring-note">
+              <strong>Puntuación:</strong> Base del anillo (Exterior 100 · Medio 80 · Interior 60) + bono de rapidez de hasta <strong>+50 pts</strong> en los primeros 20 s.
+            </div>
           </div>
         </aside>
       </div>
